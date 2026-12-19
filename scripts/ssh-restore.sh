@@ -32,11 +32,12 @@ fi
 cp -a "$E/sshd_config" "$F.sshd_config" 2>/dev/null || true
 mv "$N/sshd_config" "$E/sshd_config"
 
-# Перезапускать только то, чем sshd запускается на этом сервере: включённый (enabled) ssh.socket —
-# сокет и сервис; иначе классический sshd. is-enabled — это настройка, а не runtime-статус, поэтому
-# сокет, упавший во время правки, отличается от намеренно выключенного.
+# Перезапускать то, чем sshd запускается на этом сервере: сокет — если он включён (в т.ч.
+# enabled-runtime) или сейчас активен (запущен вручную, слушает новый порт); иначе классический
+# sshd. Включённый, но упавший во время правки сокет тоже перезапускается.
 UNITS=ssh.service
-[ "$(systemctl is-enabled ssh.socket 2>/dev/null)" = enabled ] && UNITS="ssh.socket ssh.service"
+case "$(systemctl is-enabled ssh.socket 2>/dev/null)" in enabled|enabled-runtime) UNITS="ssh.socket ssh.service" ;; esac
+systemctl is-active -q ssh.socket 2>/dev/null && UNITS="ssh.socket ssh.service"
 if sshd -t; then
   # shellcheck disable=SC2086  # UNITS — список юнитов
   if systemctl daemon-reload && systemctl restart $UNITS; then
