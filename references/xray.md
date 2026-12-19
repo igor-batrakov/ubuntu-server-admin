@@ -15,8 +15,13 @@
 
 ## Выбор транспорта
 
-Состояние на сентябрь 2026: стабильный xray-core — v26.3.27 (дальше идут pre-release),
-3x-ui — v3.8.x. Меняется быстро, сверяй [релизы xray](https://github.com/XTLS/Xray-core/releases).
+Версии меняются быстро, перед установкой и обновлением — проверить, а не брать из текста:
+```bash
+gh api repos/XTLS/Xray-core/releases/latest --jq .tag_name      # стабильный xray-core
+gh api repos/MHSanaei/3x-ui/releases/latest --jq .tag_name      # 3x-ui
+# без gh: curl -fsSL https://api.github.com/repos/<owner>/<repo>/releases/latest | grep tag_name
+docker exec 3x-ui sh -c '/app/bin/xray-linux-* version' | head -1   # xray внутри панели
+```
 
 | Транспорт | Домен | Порт | Flow | Через CDN | Когда использовать |
 |-----------|-------|------|------|-----------|-------------------|
@@ -29,7 +34,7 @@
 соединения клиента с сервером. Через CDN (Cloudflare) идёт только XHTTP/WS с **обычным TLS
 на своём домене**. Порт 2083 в резервном Reality-inbound — просто второй порт, CDN тут ни при чём.
 
-**Reality не на 443:** с v26.3.27 xray пишет в лог предупреждение о повышенном риске
+**Reality не на 443:** новые версии xray пишут в лог предупреждение о повышенном риске
 блокировки IP. Резервный inbound на 2083 — осознанный компромисс; альтернатива — один
 Reality-inbound на 443 с fallback'ом на второй транспорт.
 
@@ -54,7 +59,7 @@ IP) → WS+TLS (только старые клиенты). Все можно д�
 | AmneziaVPN 5.x | ✅ | ✅ | ❓ не проверено |
 | Keenetic (роутер) | ❌ нативно | ❌ | ❌ |
 
-NekoRay заархивирован в декабре 2024 — ставить Throne. Keenetic умеет xray только через
+NekoRay заархивирован — ставить Throne. Keenetic умеет xray только через
 Entware + XKeen; для роутера проще AmneziaWG (wg-easy).
 
 ---
@@ -69,7 +74,9 @@ VLESS Encryption и поле `target` для Reality.
 
 ### Установка
 
-Порядок: сначала ограничение порта панели в DOCKER-USER (SKILL.md, раздел 2), потом контейнер.
+Панель публикуется только на `127.0.0.1`, снаружи — через nginx с HTTPS и UFW по доверенным IP
+(`docker-nginx.md`, «Reverse proxy для панелей»), или через `ssh -L`. DOCKER-USER
+(`firewall.md`) — запасной вариант, если панель обязательно нужна на внешнем порту.
 
 ```yaml
 services:
@@ -84,13 +91,13 @@ services:
     mem_limit: 384m          # маленький VPS: панель сама держит Go-кучу ~90% от лимита
     volumes:
       - ./db:/etc/x-ui
-      - ./cert:/root/cert
+      - ./cert:/root/cert:ro     # сертификаты для TLS-inbound'ов (acme.sh ниже)
     cap_add:                # как в upstream: встроенный fail2ban (IP limit) пишет в iptables
       - NET_ADMIN
       - NET_RAW
     tty: true
     ports:
-      - "<PANEL_PORT>:<PANEL_PORT>"  # доступ — только через DOCKER-USER
+      - "127.0.0.1:<PANEL_PORT>:<PANEL_PORT>"  # панель — только через nginx или ssh -L
       - "443:443"                    # RAW Reality
       - "2083:2083"                  # XHTTP Reality
       # - "8443:8443"                # XHTTP/WS + TLS, если есть домен
@@ -98,16 +105,29 @@ services:
 ```
 
 **Логин и пароль по умолчанию — `admin`/`admin`** (случайные генерирует только `install.sh`,
-не образ). Сменить до открытия порта, из контейнера:
+не образ). Сменить до того, как панель станет доступна через nginx. Пароль не писать в
+аргументе команды (виден в `ps` и истории) и не показывать в чате: скрипт на сервере генерирует
+его (`openssl rand`), сохраняет в `/root/.config/3x-ui/admin.env` (600) и передаёт панели:
 ```bash
-docker exec 3x-ui /app/x-ui setting -username '<USER>' -password '<PASS>' && docker restart 3x-ui
+#!/bin/bash
+# 3xui-admin.sh — запуск: sudo bash 3xui-admin.sh <USER>
+set -euo pipefail
+U="${1:?логин}"; F=/root/.config/3x-ui/admin.env
+install -d -m 700 /root/.config/3x-ui
+[ -f "$F" ] || { umask 077; printf 'XUI_USER=%s\nXUI_PASS=%s\n' "$U" "$(openssl rand -hex 16)" > "$F"; }
+. "$F"
+# Пароль в аргументе виден в ps хоста секунды, пока идёт команда: другого способа у x-ui setting нет
+docker exec 3x-ui /app/x-ui setting -username "$XUI_USER" -password "$XUI_PASS" >/dev/null
+docker restart 3x-ui >/dev/null
 docker exec 3x-ui /app/x-ui setting -show | grep hasDefaultCredential   # false
 ```
-Секреты генерировать на сервере (`openssl rand`) и хранить в `/root/.config/3x-ui/admin.env` (600).
+Пароль пользователь читает сам в своём терминале: `sudo cat /root/.config/3x-ui/admin.env`.
 
 - `x-ui setting -show` покажет `port: 2053`, даже когда панель работает на `XUI_PORT` —
   переменная перекрывает значение в БД. Уберёшь `XUI_PORT` из compose — панель тихо уедет на 2053.
-- 3x-ui собирает образ с **pre-release** xray (v3.8.5 — xray 26.9.9 при стабильном 26.3.27).
+- 3x-ui бывает собран с **pre-release** xray. Версию внутри смотреть командой выше и сверять
+  со стабильным релизом xray-core: клиентам нужна совместимая версия (ниже, «Минимальная
+  версия клиента»).
 
 ### API для автоматизации
 
@@ -138,7 +158,8 @@ amneziawg-go поверх userspace-стека gVisor в процессе пан
   `settings.server.*` и клиента — `[Interface]` с `Jc…S4`, `H1–H4`, `I1`, ключами 3.x
   (`RandomTrailers = on`, `DisableCookies = on`), `MTU` = заданный или `1420 − S4`.
 
-Клиенту нужен AmneziaWG 3.1: AmneziaVPN ≥ 5.0.1.5; Keenetic 3.x не умеет.
+Клиенту нужен AmneziaWG 3.1: AmneziaVPN ≥ 5.0.1.5; Keenetic — по `keenetic.md` (3.1 с
+KeeneticOS 5.2+, проверять на своей модели).
 Проверено 3.1-клиентом amneziawg-go: внешний IP сервера, HTTPS через туннель.
 
 ### Критично: порты в docker-compose
@@ -146,16 +167,18 @@ amneziawg-go поверх userspace-стека gVisor в процессе пан
 **При добавлении нового inbound в 3x-ui — обязательно:**
 1. Добавь порт в `docker-compose.yml` секцию `ports`
 2. Пересоздай контейнер: `docker compose up -d`
-3. Открой порт в UFW: `sudo ufw allow <PORT>/tcp`
+3. Проверь снаружи, с другой машины: `timeout 5 bash -c '</dev/tcp/<SERVER_IP>/<PORT>'`
 
-Без этого xray слушает внутри контейнера, но порт недоступен снаружи!
+Без этого xray слушает внутри контейнера, но порт недоступен снаружи. UFW на опубликованный
+порт Docker не влияет (`firewall.md`); правило `ufw allow` можно добавить как документацию.
 
 ### Безопасность панели
 
 - Порт не 2053 (`XUI_PORT`), случайный base path, свой логин и пароль (выше)
-- Доступ к порту — только доверенные IP через DOCKER-USER (SKILL.md, раздел 2). UFW тут не
-  работает: панель в Docker
-- HTTPS: `webCertFile`/`webKeyFile` в настройках панели, если панель ходит не через туннель
+- Публикация только на `127.0.0.1`; снаружи — nginx с HTTPS и UFW по доверенным IP
+  (`docker-nginx.md`) или `ssh -L`. HTTPS делает nginx, сертификат в самой панели не нужен
+- Подписки (subscription, порт 2096 по умолчанию), если включены, — тот же подход: наружу
+  только через nginx
 
 ---
 
@@ -186,7 +209,9 @@ amneziawg-go поверх userspace-стека gVisor в процессе пан
 Требования: иностранный сайт, TLS 1.3 + HTTP/2, без редиректа на главной. Лучше всего —
 сайт **в той же ASN (дата-центре), что и сервер**: трафик «к соседу» выглядит естественно.
 Подобрать такой: [RealiTLScanner](https://github.com/XTLS/RealiTLScanner) по подсети сервера
-(`-addr <SERVER_IP>/24 -thread 8`; сборки только под Linux и Windows — на маке через Docker).
+(`-addr <SERVER_IP>/24 -thread 8`; сборки только под Linux и Windows, на macOS — через
+Docker). Это TLS-подключения ко всем адресам чужой подсети: у части хостеров сканирование
+запрещено правилами — запускать только с согласия пользователя, на минимальном диапазоне.
 
 **В выдаче сканера по подсети VPS половина — чужие Reality-серверы**, выдающие себя за
 github.com, cloudflare.com, discord.com и т.п. Такой «сосед» бесполезен: сайт на самом деле не
@@ -201,7 +226,7 @@ done
 соседа: если его сайт пропадёт, Reality перестанет работать — держать в паспорте запасной target.
 
 **Не брать:**
-- `microsoft`, `apple`, `icloud`, домены `.ru`/`.ir`/`.cn` — с v26.3.27 xray пишет
+- `microsoft`, `apple`, `icloud`, домены `.ru`/`.ir`/`.cn` — новые версии xray пишут
   предупреждение в лог: такие target'ы массово используются и легко детектятся;
 - сайты за Cloudflare (в т.ч. `www.cloudflare.com`) — сервер становится открытым
   форвардером к CF.
@@ -247,11 +272,13 @@ done
 «чужих», зашедших на fallback), `mldsa65Seed` (пост-квантовая подпись; target должен
 отдавать цепочку сертификатов > 3500 байт), `minClientVer`.
 
-**Минимальная версия клиента.** Новые сборки xray (в т.ч. внутри 3x-ui 3.x) при старте пишут
-`REALITY: The default minimal client version is Xray-core v26.3.27, other clients may be
+**Минимальная версия клиента.** Новые сборки xray (в т.ч. внутри 3x-ui) при старте пишут
+`REALITY: The default minimal client version is Xray-core <версия>, other clients may be
 refused to connect` — клиенты на старом xray-core могут перестать подключаться после
-обновления сервера. Перед обновлением xray/3x-ui обновить клиенты или явно задать
-`minClientVer` ниже.
+обновления сервера. Порог читать из лога своей сборки, а не из текста:
+`docker logs 3x-ui 2>&1 | grep -i 'minimal client' | tail -1`. Перед обновлением xray/3x-ui
+обновить клиенты или явно задать `minClientVer` ниже. После обновления — проверить
+подключение реальными клиентами пользователя (`vpn-testing.md`), не только тестовым.
 
 ---
 
@@ -340,17 +367,30 @@ POST-пакетами (`packet-up`) или потоком (`stream-up`/`stream-o
 
 ### Сертификат через acme.sh
 
+Для TLS-inbound'ов в контейнере (XHTTP/WS + TLS). Если на сервере уже есть nginx с certbot
+(`docker-nginx.md`), можно взять его сертификат — тогда acme.sh не нужен, а в `deploy-hook`
+certbot копировать файлы в `/opt/3x-ui/cert/`.
+
+- **CA по умолчанию у acme.sh — ZeroSSL**, не Let's Encrypt: нужен `--server letsencrypt`
+  (или регистрация аккаунта ZeroSSL).
+- `--standalone` поднимает свой сервер на 80: порт должен быть свободен (nginx — `--nginx`
+  или `--webroot`) и открыт снаружи. За Cloudflare с оранжевым облаком HTTP-проверка не
+  дойдёт — DNS-01 через API (`--dns dns_cf`, токен с правом Zone.DNS).
+
 ```bash
 curl https://get.acme.sh | sh -s email=<EMAIL>
-~/.acme.sh/acme.sh --issue -d <DOMAIN> --standalone
+~/.acme.sh/acme.sh --issue --server letsencrypt -d <DOMAIN> --standalone   # или --nginx / --dns dns_cf
 
 ~/.acme.sh/acme.sh --install-cert -d <DOMAIN> \
-  --key-file /path/to/key.pem \
-  --fullchain-file /path/to/cert.pem \
-  --reloadcmd "/usr/local/bin/cert-reload.sh"
+  --key-file /opt/3x-ui/cert/key.pem \
+  --fullchain-file /opt/3x-ui/cert/cert.pem \
+  --reloadcmd "docker restart 3x-ui"
 ```
 
-Скрипт `cert-reload.sh`: `systemctl reload nginx && docker restart 3x-ui`
+В inbound — пути внутри контейнера: `/root/cert/cert.pem`, `/root/cert/key.pem`.
+`docker restart 3x-ui` при продлении рвёт активные VPN-сессии на секунды — раз в 60 дней это
+приемлемо. nginx в `reloadcmd` добавлять только если он тоже использует этот сертификат.
+`/root/.acme.sh` — в бэкап (`backups.md`).
 
 ### Ручной конфиг (config.json)
 
@@ -395,19 +435,14 @@ curl https://get.acme.sh | sh -s email=<EMAIL>
 
 ```yaml
 ports:
-  - "<PANEL_PORT>:<PANEL_PORT>"
+  - "127.0.0.1:<PANEL_PORT>:<PANEL_PORT>"
   - "443:443"      # RAW Reality
-  - "8443:8443"    # WS+TLS
   - "2083:2083"    # XHTTP Reality
+  - "8443:8443"    # XHTTP/WS + TLS (с доменом)
 ```
 
-### UFW
-
-```bash
-sudo ufw allow 443/tcp comment 'xray Reality'
-sudo ufw allow 8443/tcp comment 'xray WS+TLS'
-sudo ufw allow 2083/tcp comment 'xray XHTTP Reality'
-```
+UFW на эти порты не влияет (Docker публикует в обход); правила `ufw allow` — по `firewall.md`,
+«Порты VPN».
 
 ---
 
@@ -514,11 +549,11 @@ sudo docker ps --format "table {{.Names}}\t{{.Ports}}"
 curl -I https://<SNI_TARGET>
 ```
 
-**"VLESS (with no Flow) is deprecated"** — было в pre-release января–марта 2026, убрано
-в v26.3.27 (PR #5671). Если видишь — xray старый или pre-release той поры; обнови.
+**"VLESS (with no Flow) is deprecated"** — было в pre-release начала 2026, убрано в
+стабильной ветке (PR #5671). Если видишь — xray старый или pre-release той поры; обнови.
 
-**Предупреждение про Reality не на 443 или про target (`microsoft`/`apple`/…)** — с v26.3.27.
-Не ошибка, но совет по делу: см. «Выбор Target» и таблицу транспортов.
+**Предупреждение про Reality не на 443 или про target (`microsoft`/`apple`/…)** — не ошибка,
+но совет по делу: см. «Выбор Target» и таблицу транспортов.
 
 **"The feature WebSocket transport … is deprecated … Please migrate to XHTTP H2 & H3"** —
 печатается при каждом старте с WS-inbound'ом. Работает, но это сигнал переходить на XHTTP:
@@ -530,12 +565,12 @@ curl -I https://<SNI_TARGET>
 3. Сертификат валиден и доступен контейнеру
 
 **Порт не слушается снаружи** — проверь:
-1. `docker-compose.yml` содержит порт в `ports`
-2. UFW разрешает порт
-3. Контейнер пересоздан после изменения docker-compose
+1. `docker-compose.yml` содержит порт в `ports`, контейнер пересоздан после изменения
+2. `sudo docker port 3x-ui` показывает `0.0.0.0:<PORT>`, а не `127.0.0.1`
+3. Облачный файрвол хостера и исходящие блокировки (`base-system.md`, «Что блокирует хостер»)
 
 **TLS certificate error** — неверный путь или права:
 ```bash
-ls -la /path/to/certs/
-docker exec <container> ls -la /root/certs/
+ls -la /opt/3x-ui/cert/
+docker exec 3x-ui ls -la /root/cert/
 ```
