@@ -1,16 +1,41 @@
 # Аудит безопасности
 
-Разделы SKILL.md — про настройку и починку. Этот файл — про «насколько сейчас плохо».
+Остальные файлы — про настройку и починку. Этот — про «насколько сейчас плохо».
 
-**Политика раздела:** все три инструмента запускать **по требованию** (перед работами
-и после них), **НЕ в cron** — иначе десятки предупреждений превращаются в шум, который
-перестают читать. И у всех трёх в репозиториях Ubuntu лежат устаревшие версии — ставить
-из upstream.
+**Политика:** инструменты запускать **по требованию** (в конце настройки, перед работами и
+после них, раз в полгода), **НЕ в cron** — иначе десятки предупреждений превращаются в шум,
+который перестают читать.
+
+## Быстрый аудит — финал уровня 2
+
+```bash
+sudo apt install ssh-audit lynis -y
+ssh-audit -p <PORT> 127.0.0.1               # алгоритмы SSH: не должно быть строк (fail)
+sudo lynis audit system --quick | grep -E 'WARNING|Hardening index'   # на экране: предупреждения и индекс
+sudo grep -E '^(warning|suggestion)' /var/log/lynis-report.dat | head -30
+```
+Смотри и экран, и файл: часть `[ WARNING ]` lynis пишет только на экран (например, права
+`/etc/sudoers.d` 755 — это штатно для пакета sudo, не трогай). Не гонись за «Hardening index
+100»: lynis советует и то, что не нужно. Разбирай только `Warning`, из `Suggestion` — про SSH,
+обновления и права на файлы. Совет SSH-7408 про `X11Forwarding`/`AgentForwarding` уже закрыт
+`00-hardening.conf` (`ssh.md`). Любая правка sshd по итогам аудита — опасный шаг, снова через
+гейт. Полезно и на «наследственном» сервере как первый шаг: видно, что прошлый админ пропустил.
+
+## Глубокий аудит — уровень 3
+
+Версии в apt отстают от upstream, иногда на годы. Сравнить перед установкой:
+```bash
+apt-cache policy lynis ssh-audit | grep -E '^[a-z]|Candidate'
+gh api repos/CISOfy/lynis/tags --jq '.[0].name'
+gh api repos/jtesta/ssh-audit/releases/latest --jq .tag_name
+```
+Разница существенная (новые проверки, новые версии OpenSSH) — ставить из upstream, как ниже;
+небольшая — apt достаточно.
 
 ## Lynis — аудит конфигурации ОС (GPL-3.0)
 
-В apt Ubuntu 24.04 — 3.0.9, актуальная 3.1.8. Ставить git-клоном в `/opt/lynis`.
-Запуск **обязательно из своего каталога**, иначе `Fatal error: can't find include directory`:
+Из upstream — git-клоном нужного тега в `/opt/lynis`. Запуск **обязательно из своего
+каталога**, иначе `Fatal error: can't find include directory`:
 
 ```bash
 sudo sh -c 'cd /opt/lynis && ./lynis audit system'
@@ -42,14 +67,16 @@ Read-only. Проверить `upload=no` в `default.prf` — тогда дан
 
 ## ssh-audit — аудит алгоритмов SSH (MIT)
 
-В apt — 3.1.0 от 2023, актуальная 3.9.0. Git-клон в `/opt/ssh-audit`, чистый Python 3,
-зависимостей нет.
+Из upstream — git-клон тега в `/opt/ssh-audit`, чистый Python 3, зависимостей нет.
 
 ```bash
 sudo python3 /opt/ssh-audit/ssh-audit.py -p 22 <host>
 sudo python3 /opt/ssh-audit/ssh-audit.py -l fail --skip-rate-test <host>   # только критичное
-sudo python3 /opt/ssh-audit/ssh-audit.py --get-hardening-guide "Ubuntu 24.04 Server"
+sudo python3 /opt/ssh-audit/ssh-audit.py --list-hardening-guides | grep -i ubuntu
+sudo python3 /opt/ssh-audit/ssh-audit.py --get-hardening-guide "Ubuntu $(lsb_release -rs) Server"
 ```
+Гайда для своего релиза в списке нет — брать ближайший предыдущий и читать его особенно
+внимательно.
 
 ⚠️ **Встроенный hardening-гайд НЕЛЬЗЯ применять как есть**, две части вредны:
 
@@ -76,18 +103,21 @@ sudo python3 /opt/ssh-audit/ssh-audit.py --get-hardening-guide "Ubuntu 24.04 Ser
 `journalctl -u ssh | grep "Accepted publickey"` и типы ключей в `authorized_keys`.
 
 **Уже закрытое, чтобы не пугаться:**
-- Terrapin (CVE-2023-48795) — если сервер объявляет strict kex, он защищён; ремарка
-  про chacha20 в отчёте относится к непропатченным **клиентам**.
+- Terrapin (CVE-2023-48795) — strict kex согласуется, только если его поддерживают **обе**
+  стороны. Сервер объявляет strict kex — защищены соединения с обновлёнными клиентами; ремарка
+  про chacha20 в отчёте — про непропатченных клиентов (их и обновлять).
 - `!diffie-hellman-group-exchange-sha256 (increase modulus size)` — не недоработка:
   fallback на 2048-битный модуль для очень старых клиентов вшит в код OpenSSH
   и отключается только пересборкой.
 
-Правки sshd после аудита — через dead-man switch из раздела 1 SKILL.md (SSH hardening).
+Правки sshd после аудита — через гейт из SKILL.md и порядок из `ssh.md` («Рискованные правки»).
 
 ## Trivy — уязвимости Docker-образов (Apache-2.0)
 
-В apt Ubuntu 24.04 нет. Ставить бинарь с GitHub releases **обязательно со сверкой sha256
-из `trivy_<ver>_checksums.txt` до первого запуска**.
+В apt Ubuntu нет. Ставить бинарь с GitHub releases (`gh api repos/aquasecurity/trivy/releases/latest
+--jq .tag_name`) **обязательно со сверкой sha256 из `trivy_<ver>_checksums.txt` до первого
+запуска**. База уязвимостей скачивается при запуске — в отчёте смотреть её дату: старая база
+даёт «чисто» там, где уже не чисто.
 
 ```bash
 trivy image --scanners vuln --severity HIGH,CRITICAL --no-progress <образ>
@@ -97,7 +127,11 @@ trivy image --scanners vuln --severity HIGH,CRITICAL -f json -o /tmp/out.json <�
 Таблицы парсятся плохо — для разбора брать JSON.
 
 **Главное — триаж, а не список.** Ключевой вопрос по каждой находке:
-**исполняется ли этот файл в рантайме?** Проверять фактом: `docker exec <container> ps aux`.
+**исполняется ли этот файл в рантайме?** Проверять фактом: `docker exec <container> ps aux`
+— но это снимок одного момента: он не покажет библиотеку, загружаемую процессом
+(`/proc/<pid>/maps`), entrypoint и хуки, которые отрабатывают при старте, и резервные пути.
+Для каждого исключения записать в паспорт, почему оно неприменимо (ссылка на advisory, что
+проверено) и digest образа, на котором проверялось.
 
 Реальный результат такой проверки: из 78 CVE (4 CRITICAL) релевантными остались **8** —
 уязвимые бинари в образах не запускались: userspace-реализация VPN при работающем

@@ -2,40 +2,48 @@
 
 Рецепт для случая, когда kernel-модуль недоступен (контейнерная виртуализация OpenVZ/LXC,
 Secure Boot, нет заголовков ядра) или намеренно не нужен, а обфускация нужна настоящая.
-Отработан на двух VPS с Ubuntu 24.04 (1–2 vCPU).
+Отработан на двух VPS с Ubuntu 24.04 (1–2 vCPU). Как выбрать между вариантами — `wg-easy.md`,
+«Выбор: где живёт AmneziaWG». Нужен `/dev/net/tun` (`ls /dev/net/tun`; на OpenVZ/LXC его
+включает хостер).
 
-## Почему не wg-easy
+## Когда этот вариант, а не wg-easy
 
-Автодетект wg-easy смотрит только на kernel-модуль. **Без модуля он молча откатывается
-на обычный WireGuard** — туннель поднимется, обфускации не будет, и снаружи это выглядит
-как рабочий VPN. `amneziawg-go` в образе wg-easy есть, и с `OVERRIDE_AUTO_AWG=awg`
-`awg-quick` должен запустить его сам — но этот путь не документирован и здесь не проверялся.
-Если модуль ставится (PPA или исходники, раздел 4 SKILL.md; на 24.04 и 26.04 собирается) —
-проще wg-easy с модулем.
+wg-easy умеет то же без модуля: с `OVERRIDE_AUTO_AWG=awg` он сам запускает `amneziawg-go`
+внутри контейнера (проверено на стенде, `wg-easy.md`, «Выбор»). Этот рецепт — когда не нужны
+ни панель, ни Docker, или нужен полный контроль над конфигом (свой скрипт раздачи, свои
+`PostUp`). **Без `OVERRIDE_AUTO_AWG=awg` wg-easy без модуля молча откатывается на обычный
+WireGuard** — туннель поднимется, обфускации не будет.
 
 ## Потолок клиента при раздаче native `.conf`
 
 I1–I5 — это фича AmneziaWG **1.5**. Версию 2.0 отличают S3/S4 плюс H1–H4 как
-**диапазоны** (`H1 = start-end`). Демон `amneziawg-go` их принимает, **но клиент AmneziaVPN
-4.8.x (июль 2026) не honorit H-диапазоны из импортированного native `.conf`** — хендшейк
-не проходит, сервер отвергает заголовок вне диапазона. На нём через раздачу `.conf`
-достижима **1.5**: I1 (QUIC-сигнатура на хендшейке) работает, проверено tcpdump.
+**диапазоны** (`H1 = start-end`). Демон `amneziawg-go` их принимает, **но клиенты AmneziaVPN
+4.x не принимают H-диапазоны из импортированного native `.conf`** — хендшейк не проходит,
+сервер отвергает заголовок вне диапазона. На них через раздачу `.conf` достижима **1.5**: I1
+(QUIC-сигнатура на хендшейке) работает, проверено tcpdump.
 
 Клиенты AmneziaVPN 5.0.0.5+ заявляют поддержку 3.0, 5.0.1.5+ — 3.1; импорт native `.conf`
 с H-диапазонами на них здесь **не перепроверялся**. Прежде чем раздавать `.conf` с 2.0/3.x —
-проверить хендшейк на одном устройстве с актуальной версией клиента. Без такой проверки
-держаться 1.5.
+проверить передачу данных на одном устройстве с той версией клиента, что у пользователей
+(`vpn-testing.md`). Без такой проверки держаться 1.5.
 
 ## Шаги
 
-1. **`amneziawg-go`** — кросс-собрать на маке, не грузить сервер сборкой:
-   `git clone amnezia-vpn/amneziawg-go`,
-   `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o awg-go .`,
-   `scp` → `/usr/local/bin/amneziawg-go` (0755). ~3.4 МБ статик.
-   **Версию фиксировать явно** (тег, не master): в 3.0 и 3.1 менялась семантика S1–S4
-   и добавлялись ключи. Тег `amneziawg-go` и `amneziawg-tools` брать одного поколения.
+1. **`amneziawg-go`** — кросс-собрать на рабочей машине с Go (Linux, macOS, Windows), не
+   грузить сервер сборкой. **Версию фиксировать явно** (тег, не master): в 3.0 и 3.1 менялась
+   семантика S1–S4 и добавлялись ключи. Тег `amneziawg-go` и `amneziawg-tools` брать одного
+   поколения (`gh api repos/amnezia-vpn/amneziawg-go/tags --jq '.[0].name'`, то же для tools).
+   Архитектура — с сервера: `ssh <alias> uname -m` → `x86_64` = `amd64`, `aarch64` = `arm64`.
+   ```bash
+   git clone --depth 1 --branch <GO_TAG> https://github.com/amnezia-vpn/amneziawg-go
+   cd amneziawg-go && CGO_ENABLED=0 GOOS=linux GOARCH=<amd64|arm64> go build -trimpath -ldflags="-s -w" -o awg-go .
+   scp awg-go <alias>:/tmp/ && ssh <alias> 'sudo install -m 755 /tmp/awg-go /usr/local/bin/amneziawg-go && rm /tmp/awg-go'
+   ```
+   ~3–4 МБ статик. Проверка на сервере: `amneziawg-go --version`.
 2. **`amneziawg-tools`** — собрать на сервере (нужен `build-essential`):
-   `git clone`, `cd src && make && sudo make install` → `awg`, `awg-quick`.
+   `git clone --depth 1 --branch <TOOLS_TAG> https://github.com/amnezia-vpn/amneziawg-tools`,
+   `cd amneziawg-tools/src && make && sudo make install` → `awg`, `awg-quick`; `awg --version`.
+   Хостер режет исходящий 22 — клонировать только по HTTPS (`base-system.md`).
    **Не метапакет `amneziawg` из PPA:** он тянет DKMS-модуль, а загруженный модуль
    перехватил бы интерфейс у userspace-демона.
 3. `awg-quick` сам падает в userspace (`${WG_QUICK_USERSPACE_IMPLEMENTATION:-amneziawg-go}`)
@@ -50,14 +58,19 @@ I1–I5 — это фича AmneziaWG **1.5**. Версию 2.0 отличают
      и пинг проходят, а часть HTTPS-сайтов молча виснет (операторы режут ICMP frag-needed).
    - **FORWARD-правила из `PostUp` не переживают загрузку, если на хосте есть Docker:**
      он стартует следом и пересобирает цепочку. Их место — `/etc/ufw/before.rules`
-     (`ufw-before-forward`). Цепочки UFW Docker не трогает.
+     (`ufw-before-forward`), готовый блок и `sysctl` — `firewall.md`, «NAT и forwarding».
+     Цепочки UFW Docker не трогает.
    - В клиентских конфигах `AllowedIPs = 0.0.0.0/0, ::/0`. `::/0` обязателен, если
      у сервера нет глобального IPv6: без него весь v6-трафик клиента пойдёт мимо туннеля
      и раскроет реальный адрес.
 5. `awg-quick up awg0`; `systemctl enable awg-quick@awg0`; UFW `allow <port>/udp`.
-6. **Скрипт раздачи** `/usr/local/sbin/awg-add-client <имя> [срок]` (root:700): берёт
-   следующий IP, тянет обфускацию и I1 из `awg0.conf`, добавляет пира вживую (`awg set`)
-   и в конфиг, печатает QR и `.conf`, кладёт в `/root/awg-clients/`.
+6. **Скрипт раздачи клиентов** готовым в скилле не дан — панели здесь нет, его пишет агент
+   под сервер (файлом, `bash -n`, проверка на одном клиенте). Что он должен делать,
+   `/usr/local/sbin/awg-add-client <имя> [срок]` (root:700): взять следующий свободный IP,
+   сгенерировать ключи клиента (`awg genkey | tee … | awg pubkey`), взять обфускацию и I1 из
+   `awg0.conf`, добавить пира вживую (`awg set awg0 peer …`) **и** в `awg0.conf`, собрать
+   `.conf` клиента (`AllowedIPs = 0.0.0.0/0, ::/0`), показать QR (`qrencode -t ansiutf8`),
+   сохранить в `/root/awg-clients/` (700). Срок — отдельный cron, удаляющий пира.
    **Роутеру срок не ставить** — cron просрочки снесёт туннель целой площадки молча.
 
 ## Грамматика CPS-тегов

@@ -1,0 +1,26 @@
+#!/bin/bash
+# sudo-temp-on.sh <USERNAME> [часов] — режим B: временный NOPASSWD на время настройки, снимается сам.
+# Запускает пользователь в своём терминале (sudo спросит пароль):
+#   scp sudo-temp-on.sh <alias>:/tmp/ && ssh -t <alias> 'sudo bash /tmp/sudo-temp-on.sh <USERNAME>; rm -f /tmp/sudo-temp-on.sh'
+# Пока сервер отдан как root по ключу — агент сам: ssh root@<IP> 'bash -s <USERNAME>' < sudo-temp-on.sh
+set -euo pipefail
+U="${1:?пользователь}"
+H="${2:-4}"
+F=/etc/sudoers.d/90-setup-temp
+[ "$(id -u)" -eq 0 ] || { echo "запускать через sudo"; exit 1; }
+id "$U" >/dev/null
+
+# Сначала таймер снятия, потом файл: если таймер не взвёлся, NOPASSWD не появится вовсе.
+# Абсолютное время в UTC (--on-calendar), не --on-active: относительный таймер перевзводится каждым
+# daemon-reload (любой apt install), и срок молча уезжает. UTC — чтобы TZ оболочки не сдвинул момент.
+EXP=$(date -u -d "+$H hours" '+%F %T UTC')
+systemctl stop sudo-temp-expire.timer 2>/dev/null || true
+systemd-run --quiet --unit=sudo-temp-expire --on-calendar="$EXP" /bin/rm -f "$F"
+
+TMP=$(mktemp /root/90-setup-temp.XXXX)
+trap 'rm -f "$TMP"' EXIT
+printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "$TMP"
+visudo -cf "$TMP" >/dev/null       # ОБЯЗАТЕЛЬНО: файл с ошибкой ломает sudo целиком
+install -m 440 -o root -g root "$TMP" "$F"
+echo "NOPASSWD для $U включён, снимется сам в $EXP"
+echo "Перезагрузка убивает таймер, а файл остаётся: после reboot — systemctl list-timers sudo-temp-expire.timer"

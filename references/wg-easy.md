@@ -4,9 +4,15 @@
 
 | Вариант | Когда | Файл |
 |---|---|---|
-| **wg-easy + kernel-модуль (DKMS)** | KVM/полная виртуализация, есть заголовки ядра, Secure Boot выключен. Основной путь: панель, клиенты, QR | этот |
-| **`amneziawg-go` на хосте** | Модуль не ставится (OpenVZ/LXC, Secure Boot, нет заголовков) или не нужен; ARM | `amneziawg-userspace.md` |
-| **Встроенный AWG в 3x-ui** | 3x-ui уже стоит, модуль ставить нельзя, все клиенты умеют 3.1 | `xray.md` |
+| **wg-easy + kernel-модуль (DKMS)** | KVM/полная виртуализация, есть заголовки ядра, Secure Boot выключен. Быстрее всех на слабом CPU; цена — DKMS при каждом обновлении ядра | этот |
+| **wg-easy без модуля** (`OVERRIDE_AUTO_AWG=awg`) | Модуль ставить не хочется или нельзя, но нужен `/dev/net/tun`. wg-easy сам запускает `amneziawg-go` внутри контейнера: панель, клиенты, QR — как с модулем, DKMS и заголовки не нужны; цена — шифрование в userspace (CPU) | этот |
+| **`amneziawg-go` на хосте** | Без панели и без Docker; OpenVZ/LXC с `/dev/net/tun`; ARM | `amneziawg-userspace.md` |
+| **Встроенный AWG в 3x-ui** | 3x-ui уже стоит, все клиенты умеют 3.1 | `xray.md` |
+
+wg-easy без модуля проверен на стенде (KVM, Ubuntu 26.04, wg-easy 15.5, 19.12.2026): модуля на
+хосте нет, в контейнере работает `amneziawg-go wg0`, обфускация 2.0 + I1. Что работает у
+тебя: `lsmod | grep amneziawg` на хосте (модуль) и
+`sudo docker exec wg-easy sh -c 'ps | grep [a]mneziawg-go'` (userspace).
 
 Как понять, что подходит: `systemd-detect-virt` (`kvm`/`vmware`/`microsoft` — модуль можно;
 `openvz`/`lxc` — нельзя), `mokutil --sb-state` (`enabled` — неподписанный DKMS-модуль не
@@ -52,7 +58,8 @@ gh api repos/amnezia-vpn/amnezia-client/releases/latest --jq .tag_name
   не значит «протокол 1.0» — смотреть `modinfo`.
 - **wg-easy ≥ v15.4.0** — в UI ключи до 2.0, в образе tools/go 3.x. **Сам при первом старте
   генерирует 1.0** — поднять вручную (ниже, «Поднять обфускацию»). Нужен `EXPERIMENTAL_AWG=true`.
-  Автодетект смотрит только на kernel-модуль: без него откат на обычный WireGuard.
+  Автодетект смотрит только на kernel-модуль: без модуля и без `OVERRIDE_AUTO_AWG=awg` —
+  молчаливый откат на обычный WireGuard; с ним — `amneziawg-go` в контейнере.
 - **wg-easy ≥ v15.5.0** — в UI ключи 3.1 (`HeaderProtectionKey`, `RandomTrailers`,
   `DisableCookies`, таймеры). Новые поля по умолчанию **пустые** и в конфиг не пишутся: при
   обновлении с 15.4 уровень остаётся прежним, а старый модуль (без 3.x) работает, пока поля
@@ -168,7 +175,9 @@ lsmod | grep amneziawg
 на следующую мажорную версию — только после чтения её release notes.
 
 По официальному compose v15, с тремя отличиями: UI только на `127.0.0.1`,
-`OVERRIDE_AUTO_AWG=awg` и свой `healthcheck`. Встроенный в образ зовёт `wg show`, а интерфейс
+`OVERRIDE_AUTO_AWG=awg` (с модулем — kernel, без него — userspace в контейнере, но никогда не
+обычный WireGuard), `/dev/net/tun` (без модуля на нём работает `amneziawg-go`; с модулем не
+мешает) и свой `healthcheck`. Встроенный в образ зовёт `wg show`, а интерфейс
 в режиме AWG имеет тип `amneziawg`, и `wg show` его не видит: контейнер навсегда `unhealthy`,
 и алерт о нездоровых контейнерах (`alerts.md`) шумит каждый час. Свой проверяет
 строки `jc:`/`jmin:`, а не `interface`: `interface` есть и у обычного WireGuard, и тогда
@@ -203,6 +212,8 @@ services:
       timeout: 5s
       retries: 3
     restart: unless-stopped
+    devices:
+      - /dev/net/tun:/dev/net/tun        # для amneziawg-go, если модуля на хосте нет
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
