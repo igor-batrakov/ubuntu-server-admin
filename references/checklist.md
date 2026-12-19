@@ -71,7 +71,7 @@ scp <каталог скилла>/scripts/diagnose.sh <alias>:/tmp/ && ssh -t <a
 - [ ] Система обновлена; `unattended-upgrades` установлен, таймеры `apt-daily*` `enabled`, `--dry-run` проходит.
 - [ ] Работаем под отдельным sudo-пользователем (не root); sudo с паролем.
 - [ ] Пароль хостера заменён; три секрета (root, sudo, restic) в менеджере паролей под понятными именами; `~/.vps/<host>.env` удалён.
-- [ ] Временный NOPASSWD режима B снят: файла `90-setup-temp` нет, таймер `sudo-temp-expire` не висит, `sudo -k && sudo -n true` просит пароль.
+- [ ] Временный NOPASSWD режима B снят: файла `90-setup-temp` нет, таймер `sudo-temp-expire*` не висит, `sudo -k && sudo -n true` просит пароль.
 - [ ] Уборка сделана: в `/tmp` и `/var/tmp` нет скриптов и отчётов, `apt-get clean` выполнен.
 - [ ] Дефолтный пользователь хостера заперт; `grep -r NOPASSWD /etc/sudoers.d/` пуст.
 - [ ] Вход по SSH-ключу работает; `PasswordAuthentication no` (проверено через `sshd -T`).

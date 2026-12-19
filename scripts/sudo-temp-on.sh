@@ -13,9 +13,14 @@ id "$U" >/dev/null
 # Сначала таймер снятия, потом файл: если таймер не взвёлся, NOPASSWD не появится вовсе.
 # Абсолютное время в UTC (--on-calendar), не --on-active: относительный таймер перевзводится каждым
 # daemon-reload (любой apt install), и срок молча уезжает. UTC — чтобы TZ оболочки не сдвинул момент.
+# Повторный запуск (продление): новый таймер со своим именем взводится ДО снятия старых,
+# так что ни в один момент файл NOPASSWD не остаётся без таймера.
 EXP=$(date -u -d "+$H hours" '+%F %T UTC')
-systemctl stop sudo-temp-expire.timer 2>/dev/null || true
-systemd-run --quiet --unit=sudo-temp-expire --on-calendar="$EXP" /bin/rm -f "$F"
+NEW=sudo-temp-expire-$(date +%s)
+systemd-run --quiet --unit="$NEW" --on-calendar="$EXP" /bin/rm -f "$F"
+for t in $(systemctl list-timers --all --plain --no-legend 'sudo-temp-expire*' 2>/dev/null | grep -o 'sudo-temp-expire[^ ]*\.timer'); do
+  [ "$t" = "$NEW.timer" ] || systemctl stop "$t" 2>/dev/null || true
+done
 
 TMP=$(mktemp /root/90-setup-temp.XXXX)
 trap 'rm -f "$TMP"' EXIT
@@ -23,4 +28,4 @@ printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "$TMP"
 visudo -cf "$TMP" >/dev/null       # ОБЯЗАТЕЛЬНО: файл с ошибкой ломает sudo целиком
 install -m 440 -o root -g root "$TMP" "$F"
 echo "NOPASSWD для $U включён, снимется сам в $EXP"
-echo "Перезагрузка убивает таймер, а файл остаётся: после reboot — systemctl list-timers sudo-temp-expire.timer"
+echo "Перезагрузка убивает таймер, а файл остаётся: после reboot — systemctl list-timers 'sudo-temp-expire*'"

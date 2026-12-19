@@ -133,7 +133,9 @@ scp <каталог скилла>/scripts/restic-env.sh <alias>:/tmp/ && ssh -t 
 `s3:https://<endpoint>/<bucket>`), ключи хранилища (ввод скрыт), ping-URL healthchecks.io
 (Enter — пропустить: тогда о **пропущенном** запуске узнаешь только по тишине, алерт об
 **упавшем** запуске будет всё равно). Затем покажет пароль и не запишет файл, пока не
-ответишь «да» на «сохранил в менеджер паролей?».
+ответишь «да» на «сохранил в менеджер паролей?» — оборванный запуск файла не оставит.
+Для **существующего** репозитория (восстановление, перенос на новый сервер) — `--existing`:
+пароль вводится скрыто и проверяется на репозитории до записи файла.
 
 > **Это третий секрет сервера** после паролей root и sudo, и он не в `~/.vps/<host>.env`.
 > Запись в менеджере назови понятно: «restic <hostname>». Потеря пароля = все бэкапы мертвы.
@@ -260,13 +262,17 @@ systemctl list-timers backup-daily.timer
 # Проверь связку СКВОЗНЯКОМ, а не только отправку: временно ломаем бэкап и смотрим,
 # что backup-failed запустился сам. (Просто `start backup-failed.service` проверяет
 # лишь Telegram, но не OnFailure.)
-sudo mkdir -p /etc/systemd/system/backup-daily.service.d
-printf '[Service]\nExecStart=\nExecStart=/bin/false\n' | sudo tee /etc/systemd/system/backup-daily.service.d/test.conf
+# Override — в /run (runtime): не трогает /etc и сам исчезнет при перезагрузке, даже если
+# сессия оборвётся до очистки. Имя своё, чужой drop-in не перезаписывается.
+D=/run/systemd/system/backup-daily.service.d
+sudo mkdir -p "$D"
+printf '[Service]\nExecStart=\nExecStart=/bin/false\n' | sudo tee "$D/zz-onfailure-test.conf"
 sudo systemctl daemon-reload && sudo systemctl start backup-daily.service; true
+sudo rm -f "$D/zz-onfailure-test.conf" && sudo systemctl daemon-reload   # убрать сразу, до проверок
 # oneshot-юнит не бывает «active», поэтому ActiveEnterTimestamp у него всегда пуст — смотри время запуска:
 systemctl show backup-failed.service -p ExecMainStartTimestamp   # только что? → в Telegram пришло «🔴 Бэкап не прошёл»
-sudo rm /etc/systemd/system/backup-daily.service.d/test.conf && sudo rmdir /etc/systemd/system/backup-daily.service.d
-sudo systemctl daemon-reload && sudo systemctl reset-failed backup-daily.service
+systemctl cat backup-daily.service | grep -c /bin/false        # 0 — тестовая поломка снята
+sudo systemctl reset-failed backup-daily.service
 sudo systemctl start backup-daily.service && echo 'настоящий бэкап прошёл'
 ```
 
@@ -335,7 +341,9 @@ offsite-репозиторий restic и пароль от него в мене�
 ```bash
 sudo apt install restic -y
 sudo mkdir -p /root/.config/restic && sudo chmod 700 /root/.config/restic
-# создай /root/.config/restic/env как в разделе 3 (те же RESTIC_REPOSITORY / PASSWORD / ключи)
+# /root/.config/restic/env — тем же скриптом с ключом --existing: пароль СУЩЕСТВУЮЩЕГО
+# репозитория вводится скрыто из менеджера паролей и проверяется на репозитории (раздел 3)
+#   scp <каталог скилла>/scripts/restic-env.sh <alias>:/tmp/ && ssh -t <alias> 'sudo bash /tmp/restic-env.sh --existing; rm -f /tmp/restic-env.sh'
 sudo bash -c 'source /root/.config/restic/env && restic snapshots --compact'   # видишь снапшоты?
 ```
 `Fatal: wrong password` → пароль не тот; `unable to open repository` → ключи хранилища или
@@ -414,14 +422,19 @@ wg-easy и 3x-ui хранят клиентов, ключи и параметры
 ```bash
 DUMPS=/var/backups/db-dumps          # в дампах ключи клиентов — только root
 mkdir -p "$DUMPS" && chmod 700 "$DUMPS"
-dump() {  # dump <живая БД> <имя дампа>: только если база есть; атомарно, с ожиданием блокировки
-  [ -f "$1" ] || return 0
-  sqlite3 -cmd '.timeout 10000' "$1" ".backup $DUMPS/$2.tmp" && mv "$DUMPS/$2.tmp" "$DUMPS/$2"
+dump() {  # dump <живая БД> <имя дампа>: атомарно, с ожиданием блокировки и проверкой копии
+  [ -f "$1" ] || { echo "нет базы $1 — компонент удалён или путь сменился"; return 1; }
+  sqlite3 -cmd '.timeout 10000' "$1" ".backup $DUMPS/$2.tmp" || return 1
+  [ "$(sqlite3 "$DUMPS/$2.tmp" 'PRAGMA integrity_check')" = ok ] || { echo "дамп $2 битый"; return 1; }
+  mv "$DUMPS/$2.tmp" "$DUMPS/$2"
 }
+# Строки — только для УСТАНОВЛЕННЫХ компонентов: отсутствие базы — ошибка, а не пропуск,
+# иначе после смены пути в db-dumps навсегда останется старая копия, а бэкап будет «зелёным».
 dump /opt/3x-ui/db/x-ui.db x-ui.db
 dump /var/lib/docker/volumes/wg-easy_etc_wireguard/_data/wg-easy.db wg-easy.db
 ```
 Под `set -e` скрипта ошибка дампа роняет бэкап, и `OnFailure` шлёт алерт — так и нужно.
+Удалил компонент — убери его строку `dump` вместе с путями из `PATHS`.
 
 Живые файлы исключить из `restic backup`:
 `--exclude '/opt/3x-ui/db/x-ui.db*' --exclude '/var/lib/docker/volumes/wg-easy_etc_wireguard/_data/wg-easy.db*'`

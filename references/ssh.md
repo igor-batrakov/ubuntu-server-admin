@@ -190,9 +190,10 @@ sudo sshd -T | grep -iE '^(permitrootlogin|passwordauthentication|kbdinteractive
 
 **Сервер уже настроен по старой схеме** (`99-hardening.conf` плюс правленный
 `50-cloud-init.conf`)? Не мигрируй ради красоты: работает — не трогай. Если всё же меняешь,
-таймер отката из гейта должен возвращать **весь каталог** из бэкапа, а не удалять один файл:
-`cp -a /root/config-bak/ssh.<дата>/sshd_config.d/. /etc/ssh/sshd_config.d/`. Иначе откат
-оставит `50-cloud-init.conf` с `yes` без `99-…` — вход по паролю открыт.
+таймер отката из гейта должен возвращать **прежний состав каталога** из бэкапа, а не удалять
+один файл и не копировать поверх: `B=/root/config-bak/ssh.<дата>; [ -d "$B/sshd_config.d" ] &&
+rm -rf /etc/ssh/sshd_config.d && cp -a "$B/sshd_config.d" /etc/ssh/`. Иначе откат оставит
+`50-cloud-init.conf` с `yes` без `99-…` (вход по паролю открыт) или новый файл рядом со старыми.
 
 **Рискованные правки** (ограничение алгоритмов, смена аутентификации): положить файл, сразу
 `sudo sshd -t`, при ошибке убрать его — до `reload` он не действует. `sshd -t` ловит синтаксис,
@@ -210,8 +211,10 @@ sudo sshd -T | grep -iE '^(permitrootlogin|passwordauthentication|kbdinteractive
 Порядок:
 1. Новый порт открыть **заранее** — в UFW и в облачном файрволе хостера, если он есть:
    `sudo ufw allow <PORT>/tcp comment 'SSH new port'`.
-2. Таймер отката (гейт): вернуть файлы из бэкапа и пересобрать сокет —
-   `/bin/sh -c 'cp -a /root/config-bak/ssh.<дата>/. /etc/ssh/; systemctl daemon-reload; systemctl restart ssh.socket ssh.service'`.
+2. Таймер отката (гейт): вернуть **прежний состав** `sshd_config.d` (новый drop-in с `Port`,
+   которого нет в бэкапе, иначе останется) и пересобрать сокет:
+   `/bin/sh -c 'B=/root/config-bak/ssh.<дата>; [ -d "$B/sshd_config.d" ] && rm -rf /etc/ssh/sshd_config.d && cp -a "$B/sshd_config.d" "$B/sshd_config" /etc/ssh/; systemctl daemon-reload; systemctl restart ssh.socket ssh.service'`.
+   Проверка `[ -d … ]` не даёт стереть каталог, если путь бэкапа опечатан.
 3. `Port <PORT>` в `00-hardening.conf` (или отдельным drop-in), `sudo sshd -t`.
 4. Применить и проверить:
    ```bash

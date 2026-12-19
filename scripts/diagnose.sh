@@ -61,7 +61,7 @@ if [ -n "$NP" ]; then
   NPFILE=$(echo "$NP" | head -1 | cut -d: -f1)
   NPUSER=$(echo "$NP" | head -1 | cut -d: -f3- | awk '{print $1}')
   if echo "$NPFILE" | grep -q '90-setup-temp'; then
-    EXP=$(systemctl list-timers sudo-temp-expire.timer --no-legend --no-pager 2>/dev/null | awk '{print $1, $2, $3}')
+    EXP=$(systemctl list-timers 'sudo-temp-expire*' --no-legend --no-pager 2>/dev/null | awk '{print $1, $2, $3}' | head -1)
     if [ -n "$EXP" ]; then
       info "режим B: временный NOPASSWD активен до $EXP — снять до финального чеклиста (SKILL.md, «Режимы sudo»)"
     else
@@ -246,7 +246,7 @@ info "/tmp: $(findmnt -no FSTYPE /tmp 2>/dev/null || echo 'на корневом
 
 # ---------------------------------------------------------------- docker
 h "Docker"
-DUALL=""
+DUALL=""; DU4=""; DU6=""
 if have docker && docker info >/dev/null 2>&1; then
   info "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null), firewall backend: $(docker info 2>/dev/null | awk -F': ' '/Firewall Backend/{print $2}'), контейнеров запущено: $(docker ps -q | wc -l)"
   if grep -qs '"max-size"' /etc/docker/daemon.json; then ok "лог-ротация в daemon.json задана"; else bad "daemon.json без max-size — логи контейнеров съедят диск" "docker-nginx.md" 2; fi
@@ -266,6 +266,7 @@ $($ipt -S "$ch" 2>/dev/null)"
     done
     DUALL="$DUALL
 $D"
+    if [ $ipt = iptables ]; then DU4=$D; else DU6=$D; fi
   done
   # Ловушка: REJECT/DROP по --ctorigdstport без --ctdir ORIGINAL совпадает и с ответами контейнера
   if echo "$DUALL" | grep -E -- '--ctorigdstport' | grep -E -- '-j (REJECT|DROP)' | grep -qv -- '--ctdir ORIGINAL' \
@@ -275,8 +276,19 @@ $D"
 else
   info "Docker не установлен или не запущен"
 fi
-# Закрыт ли опубликованный порт правилами DOCKER-USER: нужен REJECT/DROP по этому порту, одного RETURN мало
-du_blocks() { echo "$DUALL" | grep -E -- "--(dport|ctorigdstport) $1( |$)" | grep -qE -- '-j (REJECT|DROP)'; }
+# Закрыт ли опубликованный порт правилами DOCKER-USER своего семейства адресов:
+# du_blocks <4|6> <порт> [proto]. Нужен REJECT/DROP по этому порту и протоколу, одного RETURN мало
+du_blocks() {
+  local rules; if [ "$1" = 6 ]; then rules=$DU6; else rules=$DU4; fi
+  echo "$rules" | grep -E -- "--(dport|ctorigdstport) $2( |$)" | grep -E -- "-p ${3:-tcp}( |$)" | grep -qE -- '-j (REJECT|DROP)'
+}
+# Опубликованные не на loopback адреса порта контейнера, по которым DOCKER-USER доступ не режет
+panel_open() {  # panel_open <контейнер> <порт контейнера>
+  docker port "$1" "$2/tcp" 2>/dev/null | grep -vE '^(127\.|\[::1\])' | while read -r a; do
+    case "$a" in \[*|::*) f=6 ;; *) f=4 ;; esac
+    du_blocks "$f" "${a##*:}" tcp || echo "$a"
+  done | paste -sd ' '
+}
 
 # Порты панелей: 51821 (wg-easy), XUI_PORT или 2053 (3x-ui) — у каждого контейнера свой
 PANEL_PORTS=' 51821 2053 '
@@ -287,20 +299,20 @@ if have docker; then
   done
   PUBD=$(docker ps --format '{{.Names}}|{{.Ports}}' 2>/dev/null | while IFS='|' read -r n ports; do
           echo "$ports" | tr ',' '\n' | grep -oE '(0\.0\.0\.0|\[::\]|::):[0-9]+(-[0-9]+)?->[0-9]+/(tcp|udp)' \
-            | sed -E 's/^(0\.0\.0\.0|\[::\]|::)://' | awk -v n="$n" -F'->' '{split($2,a,"/"); print n"|"$1"|"a[1]"|"a[2]}'
+            | sed -E 's/^0\.0\.0\.0:/4|/; s/^(\[::\]|::):/6|/' | awk -v n="$n" -F'->' '{split($1,b,"|"); split($2,a,"/"); print n"|"b[1]"|"b[2]"|"a[1]"|"a[2]}'
         done | sort -u)
   if [ -n "$PUBD" ]; then
     h "Порты контейнеров, опубликованные на все адреса (Docker обходит UFW)"
     SENSITIVE="$PANEL_PORTS 5432 3306 6379 27017 9000 9090 3000 8080 "
-    while IFS='|' read -r n p cp proto; do
-      if du_blocks "$p"; then
-        info "$n: $p/$proto — доступ ограничен правилами DOCKER-USER (проверь с чужого адреса, vpn-testing.md)"
+    while IFS='|' read -r n fam p cp proto; do
+      if du_blocks "$fam" "$p" "$proto"; then
+        info "$n: $p/$proto (IPv$fam) — доступ ограничен правилами DOCKER-USER (проверь с чужого адреса, vpn-testing.md)"
       elif [[ "$SENSITIVE" == *" $p "* || "$SENSITIVE" == *" $cp "* ]]; then
-        bad "$n: $p/$proto (панель/БД) доступен из интернета В ОБХОД UFW — опубликовать на 127.0.0.1 (за nginx) или закрыть DOCKER-USER" "firewall.md, «Админ-панели VPN»" 3
+        bad "$n: $p/$proto (IPv$fam, панель/БД) доступен из интернета В ОБХОД UFW — опубликовать на 127.0.0.1 (за nginx) или закрыть DOCKER-USER" "firewall.md, «Админ-панели VPN»" 3
       elif ufw_allows "$p" "$proto"; then
-        ok "$n: $p/$proto открыт всем и разрешён в UFW (осознанно)"
+        ok "$n: $p/$proto (IPv$fam) открыт всем и разрешён в UFW (осознанно)"
       else
-        info "$n: $p/$proto открыт всем через Docker — для VPN-порта это нормально; если это не VPN, закрой"
+        info "$n: $p/$proto (IPv$fam) открыт всем через Docker — для VPN-порта это нормально; если это не VPN, закрой"
       fi
     done <<< "$PUBD"
   fi
@@ -396,15 +408,14 @@ if [ -n "$WGE" ]; then
   else
     info "EXPERIMENTAL_AWG не включён — это обычный WireGuard без обфускации"
   fi
-  UIPUB=$(docker port "$N" 2>/dev/null | grep -E "^${UIPORT:-51821}/tcp" | grep -vE '127\.0\.0\.1|\[::1\]' | awk '{print $3}' | head -1)
-  if [ -n "$UIPUB" ]; then
-    if du_blocks "${UIPUB##*:}"; then
-      info "веб-панель wg-easy на $UIPUB, доступ ограничен DOCKER-USER (основной путь — 127.0.0.1 за nginx)"
-    else
-      bad "веб-панель wg-easy опубликована на $UIPUB без ограничения — должна быть на 127.0.0.1 за nginx" "docker-nginx.md, «Reverse proxy для панелей»" 3
-    fi
-  else
+  UIALL=$(docker port "$N" "${UIPORT:-51821}/tcp" 2>/dev/null | grep -vE '^(127\.|\[::1\])' | paste -sd ' ')
+  UIOPEN=$(panel_open "$N" "${UIPORT:-51821}")
+  if [ -z "$UIALL" ]; then
     ok "панель wg-easy только на loopback"
+  elif [ -n "$UIOPEN" ]; then
+    bad "веб-панель wg-easy опубликована на $UIOPEN без ограничения — должна быть на 127.0.0.1 за nginx" "docker-nginx.md, «Reverse proxy для панелей»" 3
+  else
+    info "веб-панель wg-easy на $UIALL, доступ ограничен DOCKER-USER (основной путь — 127.0.0.1 за nginx)"
   fi
 else
   info "wg-easy не запущен"
@@ -422,11 +433,14 @@ while IFS='|' read -r n img; do
     XP=$(docker inspect "$n" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | awk -F= '$1=="XUI_PORT"{print $2}')
     XP=${XP:-2053}
     [ "$XP" = 2053 ] && bad "$n: панель на дефолтном порту 2053 (XUI_PORT не задан; в образе ещё и admin/admin по умолчанию)" "xray.md, «Безопасность панели»" 3
-    PP=$(docker port "$n" 2>/dev/null | grep -E "^$XP/tcp" | grep -vE '127\.0\.0\.1|\[::1\]' | awk '{print $3}' | head -1)
-    if [ -n "$PP" ] && ! du_blocks "${PP##*:}"; then
-      bad "$n: панель опубликована на $PP без ограничения — должна быть на 127.0.0.1 за nginx" "xray.md, «Установка»" 3
-    elif [ -z "$PP" ]; then
+    PPALL=$(docker port "$n" "$XP/tcp" 2>/dev/null | grep -vE '^(127\.|\[::1\])' | paste -sd ' ')
+    PPOPEN=$(panel_open "$n" "$XP")
+    if [ -z "$PPALL" ]; then
       ok "$n: панель ($XP) только на loopback"
+    elif [ -n "$PPOPEN" ]; then
+      bad "$n: панель опубликована на $PPOPEN без ограничения — должна быть на 127.0.0.1 за nginx" "xray.md, «Установка»" 3
+    else
+      info "$n: панель на $PPALL, доступ ограничен DOCKER-USER"
     fi
   else
     MNT=$(docker inspect "$n" --format '{{range .Mounts}}{{println .Destination}}{{end}}' 2>/dev/null)
@@ -475,7 +489,13 @@ BN=${BN:-/usr/local/bin/backup-now}
 BFILES=$(ls "$BN" /usr/local/bin/backup-* /usr/local/sbin/backup-* 2>/dev/null | sort -u)
 
 if have restic && systemctl is-enabled backup-daily.timer >/dev/null 2>&1; then
-  ok "схема скилла: restic + backup-daily.timer ($(systemctl list-timers backup-daily.timer --no-legend --no-pager 2>/dev/null | awk '{print "следующий", $1, $2, $3}'))"
+  # enabled ≠ работает: остановленный таймер тоже enabled, но следующего запуска у него нет
+  NEXT=$(systemctl list-timers backup-daily.timer --no-legend --no-pager 2>/dev/null | awk '$1!="-" && $1!="n/a"{print $1, $2, $3}')
+  if systemctl is-active backup-daily.timer >/dev/null 2>&1 && [ -n "$NEXT" ]; then
+    ok "схема скилла: restic + backup-daily.timer (следующий $NEXT)"
+  else
+    bad "backup-daily.timer включён, но не активен или без следующего запуска — бэкапы не идут (systemctl start backup-daily.timer)" "backups.md" 2
+  fi
   LAST=$(systemctl show backup-daily.service -p ExecMainStartTimestamp --value 2>/dev/null)
   RES=$(systemctl show backup-daily.service -p Result --value 2>/dev/null)
   info "последний запуск: ${LAST:-не было}, результат: ${RES:-?} (свежесть снапшота: restic snapshots --latest 1)"
@@ -502,9 +522,12 @@ if have restic && systemctl is-enabled backup-daily.timer >/dev/null 2>&1; then
       while IFS= read -r db; do
         [ -n "$db" ] || continue
         b=$(basename "$db")
+        # без закомментированных строк: в шаблоне backup-now пример дампа лежит комментарием
         # shellcheck disable=SC2086  # BFILES — список путей без пробелов
-        if grep -hE '(\.backup|^[[:space:]]*dump[[:space:]])' $BFILES 2>/dev/null | grep -qF "$b"; then
-          ok "$n: $b дампится через sqlite3 .backup"
+        if grep -hE '(\.backup|^[[:space:]]*dump[[:space:]])' $BFILES 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -qF "$b"; then
+          DF=$(find /var/backups -maxdepth 3 -name "$b" -mmin -2880 2>/dev/null | head -1)
+          if [ -n "$DF" ]; then ok "$n: $b дампится через sqlite3 .backup, свежий дамп $DF"
+          else bad "$n: дамп $b настроен, но свежего (за 2 суток) в /var/backups нет — дамп не выполняется?" "backups.md, раздел 10" 3; fi
         else
           bad "$n: $db бэкапится живым файлом, без sqlite3 .backup (WAL — копия бывает пустой)" "backups.md, раздел 10" 3
         fi

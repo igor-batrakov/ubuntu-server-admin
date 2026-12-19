@@ -75,7 +75,9 @@ AmneziaWG может молча отвалиться при всех зелён�
 ## Рабочий пример (wg-easy)
 
 Для другого сервиса — свои `CD`, `TAG`, `CT`, `VOL` и свой различающий `gate()`. Сначала
-`bash -n`, потом стенд (ниже), потом прод.
+`bash -n`, потом стенд (ниже), потом прод. Вручную запускать **отвязанно от SSH**
+(`sudo systemd-run --unit=wg-easy-update --collect /usr/local/bin/wg-easy-update.sh`, лог —
+`journalctl -u wg-easy-update`): обрыв сессии посреди обновления не должен его прерывать.
 
 ```bash
 #!/bin/bash
@@ -108,12 +110,15 @@ docker compose pull -q || fail "pull не удался, обновление о�
 NEW=$(docker image inspect "$TAG" --format '{{.Id}}') || fail "нет образа $TAG после pull"
 [ "$NEW" = "$RUNNING" ] && { echo "$(date +%F-%T) обновления нет"; exit 0; }
 
-# Согласованный бэкап: SQLite в WAL на ходу копируется несогласованно — останавливаем
+# Согласованный бэкап: SQLite в WAL на ходу копируется несогласованно — останавливаем.
+# Прерывание (обрыв, kill) между stop и up не должно оставить VPN выключенным
 mkdir -p "$(dirname "$BK")"
+trap 'docker compose start >/dev/null 2>&1; notify "обновление прервано сигналом, прежний контейнер запущен"; exit 1' HUP INT TERM
 docker compose stop || fail "stop не удался, обновление отменено"
 if ! tar -czf "$BK" -C "$VOL" . || ! tar -tzf "$BK" >/dev/null; then
   docker compose start; fail "pre-update бэкап не сделан, обновление отменено"
 fi
+trap '' HUP INT TERM     # дальше идёт up/откат: прерывать нельзя, доводим до конца
 
 if docker compose up -d && wait_gate \
    && [ "$(docker inspect "$CT" --format '{{.Image}}')" = "$NEW" ]; then

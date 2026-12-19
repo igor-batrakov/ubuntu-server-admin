@@ -166,11 +166,11 @@ scp <каталог скилла>/scripts/sudo-temp-on.sh <alias>:/tmp/ && ssh -
 ```
 Проверка агентом: `ssh <alias> 'sudo -n true && echo sudo-ok'`. Истёк посреди работы — попросить
 включить снова, не продлевать молча. **Перезагрузка убивает таймер, а файл остаётся:** после
-любого reboot в режиме B — `systemctl list-timers sudo-temp-expire.timer`, пусто — снять руками.
+любого reboot в режиме B — `systemctl list-timers 'sudo-temp-expire*'`, пусто — снять руками.
 
 Режим B, выключение — в конце работ, до финального чеклиста:
 ```bash
-sudo rm -f /etc/sudoers.d/90-setup-temp; sudo systemctl stop sudo-temp-expire.timer 2>/dev/null
+sudo rm -f /etc/sudoers.d/90-setup-temp; sudo systemctl stop 'sudo-temp-expire*.timer' 2>/dev/null
 sudo -k && sudo -n true 2>&1 | head -1     # должен просить пароль
 ```
 Пустой вывод = NOPASSWD ещё действует: `sudo grep -r NOPASSWD /etc/sudoers.d/`. Постоянный
@@ -231,8 +231,8 @@ sudo systemctl stop ssh-rollback.timer     # отменить откат — т�
 sudo systemctl stop ufw-rollback.timer
 ```
 
-- Откат должен возвращать именно то, что меняли: правка нескольких файлов или смена порта —
-  восстановление каталога из бэкапа (`ssh.md`), а не удаление одного файла.
+- Откат должен возвращать прежнее состояние целиком: правка нескольких файлов или смена
+  порта — прежний состав каталога из бэкапа, включая удаление новых файлов (`ssh.md`).
 - `Unit ssh-rollback.timer already exists` — прошлый таймер висит: остановить и взвести заново.
 - `sshd -t` ловит синтаксис, но **не** «ни один клиент не договорится» об алгоритмах — таймер и
   консоль остаются последним рубежом.
