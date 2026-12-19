@@ -44,7 +44,7 @@ else
   echo "на $HOST не root и sudo просит пароль — включи режим B или подключайся root'ом"; exit 1
 fi
 if ! $SSH "id -u $USER_" >/dev/null 2>&1; then
-  echo "на сервере нет пользователя $USER_ — сначала раздел 1.2 (adduser)"; exit 1
+  echo "на сервере нет пользователя $USER_ — сначала ssh.md, «Отдельный sudo-пользователь» (adduser)"; exit 1
 fi
 
 if [ "$USER_ONLY" = 1 ]; then

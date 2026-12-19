@@ -11,7 +11,7 @@ body:
     id: where
     attributes:
       label: Где в скилле
-      description: Файл и раздел, например «SKILL.md, раздел 4» или «references/xray.md, Выбор Target»
+      description: Файл и раздел, например «references/wg-easy.md, Версии протокола» или «references/xray.md, Выбор Target»
     validations:
       required: true
   - type: input
