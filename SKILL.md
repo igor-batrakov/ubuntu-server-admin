@@ -1,15 +1,6 @@
 ---
 name: ubuntu-server-admin
-description: >
-  Администрирование Ubuntu-серверов (LTS 24.04 и новее) от чистого VPS до продакшна и VPN.
-  Используй для любой задачи на сервере: первичная настройка и hardening (SSH, sudo, UFW,
-  fail2ban, автообновления), диагностика и аудит существующего сервера, бэкапы restic и
-  восстановление, алерты в Telegram, потеря доступа по SSH; Docker и обход им UFW
-  (DOCKER-USER), nginx и HTTPS; VPN для обхода DPI — AmneziaWG (wg-easy, amneziawg-go), xray
-  через 3x-ui (VLESS + Reality/XHTTP, через CDN), VPN на роутере Keenetic; смена порта SSH под
-  ssh.socket, апгрейд LTS → LTS, автообновление Docker-образов с откатом, fail2ban recidive,
-  глубокий аудит (Lynis, ssh-audit, Trivy). Подходит и новичку: ведёт по шагам, с проверкой
-  каждого шага и защитой от потери доступа.
+description: "Администрирование Ubuntu-серверов (LTS 24.04 и новее) от чистого VPS до продакшна и VPN. Используй для любой задачи на сервере: первичная настройка и hardening (SSH, sudo, UFW, fail2ban, автообновления), диагностика и аудит существующего сервера, бэкапы restic и восстановление, алерты в Telegram, потеря доступа по SSH; Docker и обход им UFW (DOCKER-USER), nginx и HTTPS; VPN для обхода DPI — AmneziaWG (wg-easy, amneziawg-go), xray через 3x-ui (VLESS + Reality/XHTTP, через CDN), VPN на роутере Keenetic; смена порта SSH под ssh.socket, апгрейд LTS → LTS, автообновление Docker-образов с откатом, fail2ban recidive, глубокий аудит (Lynis, ssh-audit, Trivy). Подходит и новичку: ведёт по шагам, с проверкой каждого шага и защитой от потери доступа."
 ---
 
 # Ubuntu-сервер: от чистого VPS до продакшна и VPN
