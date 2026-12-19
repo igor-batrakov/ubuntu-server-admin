@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Генерирует assets/demo.gif для ubuntu-server-admin: схематичный прогон скилла в терминале.
-Не запись реальной сессии. Pillow + Menlo. Строки появляются прогрессивно."""
+"""Генерирует демо-GIF для ubuntu-server-admin: схематичный прогон скилла в терминале.
+Не запись реальной сессии. Pillow + Menlo. Строки появляются прогрессивно.
+
+  uv run --with pillow assets/make_demo.py              # assets/demo.gif (русский, README.ru.md)
+  uv run --with pillow assets/make_demo.py --en         # assets/demo-en.gif (английский, README.md)
+  ... [OUT] [FRAMES_DIR]                                 # свой путь и PNG-превью трёх кадров
+"""
 from PIL import Image, ImageDraw, ImageFont
 import os, sys
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else "assets/demo.gif"
-FRAMES_DIR = sys.argv[2] if len(sys.argv) > 2 else None
+ARGS = [a for a in sys.argv[1:] if a != "--en"]
+EN = "--en" in sys.argv[1:]
+OUT = ARGS[0] if ARGS else ("assets/demo-en.gif" if EN else "assets/demo.gif")
+FRAMES_DIR = ARGS[1] if len(ARGS) > 1 else None
 
 W = 1040
 FONT = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 19)
@@ -25,7 +32,7 @@ C = dict(
 def seg(*parts):
     return [(p if isinstance(p, tuple) else (p, "text")) for p in parts]
 
-SCRIPT = [
+SCRIPT_RU = [
     # (строки группы, задержка кадра мс)
     ([seg(("> ", "muted"), ("Проверь мой сервер, доведи до прода и подними VPN", "blue"))], 900),
     ([None, seg(("● ", "text"), ("Using skill: ", "text"), ("ubuntu-server-admin", "purple"))], 900),
@@ -50,8 +57,37 @@ SCRIPT = [
     ([seg(("  ✓ ", "green"), ("обфускация 1.0 → 2.0 + I1 · панели на 127.0.0.1 за nginx", "text"))], 450),
     ([seg(("  ✓ ", "green"), ("клиент в Docker: IP сервера, 10 МБ через туннель, I1 на проводе", "text"))], 450),
     ([seg(("  ✓ ", "green"), ("дампы SQLite панелей — в ежедневном бэкапе", "text"))], 900),
-    ([None, seg(("✓ Готово — прод с VPN.", "green", 1), (" Дальше сервер обслуживает себя сам.", "text"))], 4000),
+    ([None, seg(("✓ Готово — сервер в проде.", "green", 1), (" Дальше сервер обслуживает себя сам.", "text"))], 4000),
 ]
+
+SCRIPT_EN = [
+    ([seg(("> ", "muted"), ("Check my server, bring it to production and set up a VPN", "blue"))], 900),
+    ([None, seg(("● ", "text"), ("Using skill: ", "text"), ("ubuntu-server-admin", "purple"))], 900),
+    ([None, seg(("▶ 0 · Diagnostics", "cyan", 1), ("   sudo bash /tmp/diagnose.sh   ", "muted"), ("read-only", "muted"))], 700),
+    ([seg(("  [OK] ", "green"), ("Ubuntu 26.04.1 LTS · 2 vCPU · 4 GB · no reboot required", "text"))], 450),
+    ([seg(("  [!!] ", "red"), ("PasswordAuthentication yes · no AllowUsers", "text"), ("→ ssh.md", "yellow"))], 450),
+    ([seg(("  [!!] ", "red"), ("UFW is inactive", "text"), ("→ firewall.md", "yellow"))], 450),
+    ([seg(("  [!!] ", "red"), ("no backups found · no alert channel", "text"), ("→ backups.md", "yellow"))], 450),
+    ([seg(("  Plan: ", "muted"), ("level 1", "yellow"), (" → ", "muted"), ("level 2", "yellow"), (" → ", "muted"), ("level 3 (VPN)", "yellow"))], 1200),
+    ([None, seg(("▶ Lockout gate", "cyan", 1), ("   before touching sshd", "muted"))], 700),
+    ([seg(("  ✓ ", "green"), ("provider console open", "text"), ("          ✓ ", "green"), ("second SSH session alive", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("key login: uid=1000", "text"), ("            ✓ ", "green"), ("/etc/ssh backed up", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("rollback timer armed (5 min, UTC)", "text"), (" — BEFORE reload", "yellow"))], 1100),
+    ([None, seg(("▶ Level 1 · hardening", "cyan", 1))], 600),
+    ([seg(("  ✓ ", "green"), ("00-hardening.conf → sshd -t → reload → ", "text"), ("new session logs in", "green"))], 450),
+    ([seg(("  ✓ ", "green"), ("timer off · auto-updates · fail2ban · UFW deny incoming", "text"))], 450),
+    ([seg(("  Level 1 done", "green", 1), (" — the server is safe to leave running", "text"))], 1100),
+    ([None, seg(("▶ Level 2 · production", "cyan", 1), ("   Telegram alerts · restic → B2 offsite", "muted"))], 600),
+    ([seg(("  ✓ ", "green"), ("test restore: cmp matches", "text"), ("     ✓ ", "green"), ("failure alert received", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("test reboot", "text"), ("                   ✓ ", "green"), ("server passport", "text"))], 900),
+    ([None, seg(("▶ Level 3 · VPN", "cyan", 1), ("   wg-easy + AmneziaWG · 3x-ui (Reality)", "muted"))], 600),
+    ([seg(("  ✓ ", "green"), ("protocol 1.0 → 2.0 + I1 · panels on 127.0.0.1 behind nginx", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("client in Docker: server IP, 10 MB through the tunnel, I1 on the wire", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("panel SQLite dumps in the daily backup", "text"))], 900),
+    ([None, seg(("✓ Done — the server is in production.", "green", 1), (" The server now looks after itself.", "text"))], 4000),
+]
+
+SCRIPT = SCRIPT_EN if EN else SCRIPT_RU
 
 all_lines = [l for group, _ in SCRIPT for l in group]
 H = PAD_TOP + LH * len(all_lines) + 40
@@ -62,7 +98,7 @@ def draw_frame(lines, cursor=True):
     d.rectangle([0, 0, W, BAR_H], fill=C["bar"])
     for i, col in enumerate(("#ff5f57", "#febc2e", "#28c840")):
         d.ellipse([22 + i * 22, 16, 36 + i * 22, 30], fill=col)
-    title = "ubuntu-server-admin · демо"
+    title = "ubuntu-server-admin · demo" if EN else "ubuntu-server-admin · демо"
     tw = d.textlength(title, font=FONT)
     d.text(((W - tw) / 2, 13), title, font=FONT, fill=C["muted"])
     y = PAD_TOP
