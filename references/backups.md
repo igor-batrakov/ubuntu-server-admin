@@ -160,9 +160,9 @@ source /root/.config/restic/env
 # Дамп кладём в /var/backups, и этот путь ОБЯЗАТЕЛЬНО есть в PATHS ниже:
 # mkdir -p /var/backups
 # sudo -u postgres pg_dump mydb | gzip > /var/backups/mydb-$(date +%F).sql.gz
-# для SQLite: sqlite3 /path/app.db ".backup /var/backups/app-$(date +%F).db"
+# для SQLite: sqlite3 /path/app.db ".backup /var/backups/app.db"   (имя без даты: историю хранит restic)
 # SQLite контейнера — тот же .backup по файлу на хосте (bind-mount), нужен пакет sqlite3:
-# sqlite3 /opt/3x-ui/db/x-ui.db ".backup /var/backups/x-ui-$(date +%F).db"
+# — функцией dump() из раздела 10 (проверка целостности, отказ при пропавшей базе)
 # Чистим старые дампы локально (restic уже хранит историю):
 # find /var/backups -name '*.sql.gz' -mtime +7 -delete
 

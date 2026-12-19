@@ -14,7 +14,10 @@ id "$U" >/dev/null
 # Абсолютное время в UTC (--on-calendar), не --on-active: относительный таймер перевзводится каждым
 # daemon-reload (любой apt install), и срок молча уезжает. UTC — чтобы TZ оболочки не сдвинул момент.
 # Повторный запуск (продление): новый таймер со своим именем взводится ДО снятия старых,
-# так что ни в один момент файл NOPASSWD не остаётся без таймера.
+# так что ни в один момент файл NOPASSWD не остаётся без таймера. Блокировка — от двух
+# параллельных запусков, которые иначе сняли бы таймеры друг друга.
+exec 9>/run/lock/sudo-temp-on.lock
+flock -w 30 9 || { echo "уже идёт другой запуск sudo-temp-on"; exit 1; }
 EXP=$(date -u -d "+$H hours" '+%F %T UTC')
 NEW=sudo-temp-expire-$(date +%s)
 systemd-run --quiet --unit="$NEW" --on-calendar="$EXP" /bin/rm -f "$F"

@@ -525,7 +525,8 @@ if have restic && systemctl is-enabled backup-daily.timer >/dev/null 2>&1; then
         # без закомментированных строк: в шаблоне backup-now пример дампа лежит комментарием
         # shellcheck disable=SC2086  # BFILES — список путей без пробелов
         if grep -hE '(\.backup|^[[:space:]]*dump[[:space:]])' $BFILES 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -qF "$b"; then
-          DF=$(find /var/backups -maxdepth 3 -name "$b" -mmin -2880 2>/dev/null | head -1)
+          # имя дампа — как у базы или с датой (x-ui-2026-12-19.db)
+          DF=$(find /var/backups -maxdepth 3 \( -name "$b" -o -name "${b%.db}-*.db" \) -mmin -2880 2>/dev/null | head -1)
           if [ -n "$DF" ]; then ok "$n: $b дампится через sqlite3 .backup, свежий дамп $DF"
           else bad "$n: дамп $b настроен, но свежего (за 2 суток) в /var/backups нет — дамп не выполняется?" "backups.md, раздел 10" 3; fi
         else

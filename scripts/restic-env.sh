@@ -76,7 +76,12 @@ if [ "$MODE" = existing ]; then
   echo "репозиторий открылся, пароль верный"
 fi
 
-mv "$TMP" "$ENV_FILE"; chmod 600 "$ENV_FILE"; trap - EXIT
+# ln, а не mv: атомарно и с отказом, если файл уже появился (параллельный запуск записал свой
+# пароль и, может быть, уже инициализировал репозиторий — его перезапись сломала бы бэкапы)
+if ! ln "$TMP" "$ENV_FILE" 2>/dev/null; then
+  echo "$ENV_FILE появился, пока шла настройка (другой запуск?) — не перезаписываю, этот пароль не применён"; exit 1
+fi
+rm -f "$TMP"; chmod 600 "$ENV_FILE"; trap - EXIT
 if [ "$MODE" = existing ]; then
   echo "готово: $ENV_FILE записан. Дальше — restic snapshots (backups.md, раздел 9)"
 else

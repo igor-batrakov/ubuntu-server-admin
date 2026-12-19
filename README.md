@@ -128,6 +128,7 @@ ubuntu-server-admin/
 ├── scripts/
 │   ├── diagnose.sh     # read-only диагностика всех уровней с вердиктами
 │   ├── sudo-temp-on.sh # режим B: временный NOPASSWD с таймером
+│   ├── ssh-restore.sh  # откат sshd к бэкапу целиком — для таймера отката
 │   ├── set-passwords.sh# пароли root и sudo мимо чата (запускает пользователь)
 │   ├── restic-env.sh   # секреты restic на сервере мимо чата
 │   └── tg-setup.sh     # токен Telegram-бота мимо чата

@@ -25,7 +25,8 @@ if [ -z "$CHAT" ]; then
   CODE=$(openssl rand -hex 3)
   echo "Отправь боту @$ME сообщение с кодом: $CODE   (жду до 2 минут)"
   for _ in $(seq 24); do
-    UPD=$(curl -fsS -m 10 "$API/getUpdates?allowed_updates=%5B%22message%22%5D" 2>/dev/null || true)
+    # без offset и без allowed_updates: не подтверждать чужие обновления и не менять фильтр бота
+    UPD=$(curl -fsS -m 10 "$API/getUpdates" 2>/dev/null || true)
     if printf '%s' "$UPD" | grep -q '"error_code":409'; then
       echo "у бота включён webhook, getUpdates недоступен. Узнай свой chat_id у @userinfobot и введи руками"; exit 1
     fi
@@ -40,6 +41,10 @@ for u in json.load(sys.stdin).get("result", []):
         print(c["id"], c.get("type", "?"), who)
 ' 2>/dev/null | tail -1 || true)
     [ -n "$FOUND" ] && break
+    # Без offset Telegram отдаёт только первые 100 непрочитанных: новое сообщение туда не попадёт
+    if [ "$(printf '%s' "$UPD" | grep -o '"update_id"' | wc -l)" -ge 100 ]; then
+      echo "у бота 100+ непрочитанных обновлений — код не найти. Узнай свой chat_id у @userinfobot и запусти скрипт снова, введя его"; exit 1
+    fi
     sleep 5
   done
   [ -n "$FOUND" ] || { echo "код не пришёл. Проверь, что пишешь именно @$ME, и запусти скрипт снова"; exit 1; }

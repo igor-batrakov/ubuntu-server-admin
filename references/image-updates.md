@@ -113,7 +113,7 @@ NEW=$(docker image inspect "$TAG" --format '{{.Id}}') || fail "нет образ
 # Согласованный бэкап: SQLite в WAL на ходу копируется несогласованно — останавливаем.
 # Прерывание (обрыв, kill) между stop и up не должно оставить VPN выключенным
 mkdir -p "$(dirname "$BK")"
-trap 'docker compose start >/dev/null 2>&1; notify "обновление прервано сигналом, прежний контейнер запущен"; exit 1' HUP INT TERM
+trap 'if docker compose start >/dev/null 2>&1 && wait_gate; then notify "обновление прервано сигналом, прежний контейнер поднят"; else notify "обновление прервано сигналом, и прежний контейнер НЕ ПОДНЯЛСЯ — нужен человек"; fi; exit 1' HUP INT TERM
 docker compose stop || fail "stop не удался, обновление отменено"
 if ! tar -czf "$BK" -C "$VOL" . || ! tar -tzf "$BK" >/dev/null; then
   docker compose start; fail "pre-update бэкап не сделан, обновление отменено"
