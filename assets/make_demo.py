@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Генерирует assets/demo.gif для new-vps-setup: схематичный прогон скилла в терминале.
+"""Генерирует assets/demo.gif для ubuntu-server-admin: схематичный прогон скилла в терминале.
 Не запись реальной сессии. Pillow + Menlo. Строки появляются прогрессивно."""
 from PIL import Image, ImageDraw, ImageFont
 import os, sys
@@ -27,33 +27,30 @@ def seg(*parts):
 
 SCRIPT = [
     # (строки группы, задержка кадра мс)
-    ([seg(("$ ", "muted"), ("claude", "text"))], 500),
-    ([seg(("> ", "muted"), ("Проверь мой сервер и доведи до прода", "blue"))], 900),
-    ([None, seg(("● ", "text"), ("Using skill: ", "text"), ("new-vps-setup", "purple"))], 900),
+    ([seg(("> ", "muted"), ("Проверь мой сервер, доведи до прода и подними VPN", "blue"))], 900),
+    ([None, seg(("● ", "text"), ("Using skill: ", "text"), ("ubuntu-server-admin", "purple"))], 900),
     ([None, seg(("▶ 0 · Диагностика", "cyan", 1), ("   sudo bash /tmp/diagnose.sh   ", "muted"), ("read-only", "muted"))], 700),
     ([seg(("  [OK] ", "green"), ("Ubuntu 26.04.1 LTS · 2 vCPU · 4 ГБ · перезагрузка не требуется", "text"))], 450),
-    ([seg(("  [!!] ", "red"), ("PasswordAuthentication yes · AllowUsers не задан", "text"), ("→ 1.4", "yellow"))], 450),
-    ([seg(("  [!!] ", "red"), ("UFW не активен", "text"), ("→ 2", "yellow"))], 450),
-    ([seg(("  [!!] ", "red"), ("бэкапов не видно · нет канала алертов", "text"), ("→ 5, 6", "yellow"))], 450),
-    ([seg(("  Сначала — уровень 1: ", "muted"), ("1.4, 2", "yellow"), ("        Потом — уровень 2: ", "muted"), ("5, 6", "yellow"))], 1200),
+    ([seg(("  [!!] ", "red"), ("PasswordAuthentication yes · AllowUsers не задан", "text"), ("→ ssh.md", "yellow"))], 450),
+    ([seg(("  [!!] ", "red"), ("UFW не активен", "text"), ("→ firewall.md", "yellow"))], 450),
+    ([seg(("  [!!] ", "red"), ("бэкапов не видно · нет канала алертов", "text"), ("→ backups.md", "yellow"))], 450),
+    ([seg(("  План: ", "muted"), ("уровень 1", "yellow"), (" → ", "muted"), ("уровень 2", "yellow"), (" → ", "muted"), ("уровень 3 (VPN)", "yellow"))], 1200),
     ([None, seg(("▶ Гейт от «я заперся»", "cyan", 1), ("   перед правкой sshd", "muted"))], 700),
     ([seg(("  ✓ ", "green"), ("консоль провайдера открыта", "text"), ("     ✓ ", "green"), ("вторая SSH-сессия жива", "text"))], 450),
     ([seg(("  ✓ ", "green"), ("вход по ключу: uid=1000", "text"), ("        ✓ ", "green"), ("бэкап /etc/ssh", "text"))], 450),
-    ([seg(("  ✓ ", "green"), ("таймер отката взведён (5 мин)", "text"), (" — ДО копирования файла", "yellow"))], 1100),
-    ([None, seg(("▶ 1 · Hardening", "cyan", 1))], 600),
-    ([seg(("  ✓ ", "green"), ("00-hardening.conf → sshd -t ОК → ", "text"), ("новая сессия входит", "green"))], 450),
-    ([seg(("  ✓ ", "green"), ("таймер отката снят · sshd -T: passwordauthentication ", "text"), ("no", "green"))], 450),
-    ([seg(("  ✓ ", "green"), ("unattended-upgrades: пакет + таймеры apt · fail2ban (backend systemd)", "text"))], 450),
-    ([seg(("▶ 2 · UFW", "cyan", 1), ("   ✓ ", "green"), ("deny incoming · 22, 80, 443 · таймер отката снят", "text"))], 800),
-    ([seg(("  Уровень 1 пройден", "green", 1), (" — сервер можно оставить включённым", "text"))], 1300),
-    ([None, seg(("▶ 5 · Алерты в Telegram", "cyan", 1), ("   tg-setup.sh: токен скрыто, chat_id сам", "muted"))], 600),
-    ([seg(("  ✓ ", "green"), ("tg-alert «Тест» → телефон   ", "text"), ("✓ ", "green"), ("healthcheck.sh в cron: диск, память, сервисы", "text"))], 800),
-    ([seg(("▶ 6 · Бэкапы", "cyan", 1), ("   restic → B2 offsite · 03:00 · retention 7/4/6", "muted"))], 600),
-    ([seg(("  ✓ ", "green"), ("пароль restic показан один раз → в менеджере паролей", "text"))], 450),
-    ([seg(("  ✓ ", "green"), ("учебное восстановление: diff и cmp совпали", "text"))], 450),
-    ([seg(("  ✓ ", "green"), ("/bin/false → backup-failed → «Бэкап не прошёл» пришёл в Telegram", "text"))], 450),
-    ([seg(("▶ 9 · Финал", "cyan", 1), ("   ✓ ", "green"), ("lynis   ", "text"), ("✓ ", "green"), ("контрольная перезагрузка   ", "text"), ("✓ ", "green"), ("паспорт сервера", "text"))], 900),
-    ([None, seg(("✓ Уровень 2 пройден — это прод.", "green", 1), (" Дальше сервер обслуживает себя сам.", "text"))], 4000),
+    ([seg(("  ✓ ", "green"), ("таймер отката взведён (5 мин, UTC)", "text"), (" — ДО reload", "yellow"))], 1100),
+    ([None, seg(("▶ Уровень 1 · hardening", "cyan", 1))], 600),
+    ([seg(("  ✓ ", "green"), ("00-hardening.conf → sshd -t → reload → ", "text"), ("новая сессия входит", "green"))], 450),
+    ([seg(("  ✓ ", "green"), ("таймер снят · автообновления · fail2ban · UFW deny incoming", "text"))], 450),
+    ([seg(("  Уровень 1 пройден", "green", 1), (" — сервер можно оставить включённым", "text"))], 1100),
+    ([None, seg(("▶ Уровень 2 · прод", "cyan", 1), ("   алерты в Telegram · restic → B2 offsite", "muted"))], 600),
+    ([seg(("  ✓ ", "green"), ("учебное восстановление: cmp совпал", "text"), ("   ✓ ", "green"), ("алерт о падении пришёл", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("контрольная перезагрузка", "text"), ("   ✓ ", "green"), ("паспорт сервера", "text"))], 900),
+    ([None, seg(("▶ Уровень 3 · VPN", "cyan", 1), ("   wg-easy + AmneziaWG · 3x-ui (Reality)", "muted"))], 600),
+    ([seg(("  ✓ ", "green"), ("обфускация 1.0 → 2.0 + I1 · панели на 127.0.0.1 за nginx", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("клиент в Docker: IP сервера, 10 МБ через туннель, I1 на проводе", "text"))], 450),
+    ([seg(("  ✓ ", "green"), ("дампы SQLite панелей — в ежедневном бэкапе", "text"))], 900),
+    ([None, seg(("✓ Готово — прод с VPN.", "green", 1), (" Дальше сервер обслуживает себя сам.", "text"))], 4000),
 ]
 
 all_lines = [l for group, _ in SCRIPT for l in group]
@@ -65,7 +62,7 @@ def draw_frame(lines, cursor=True):
     d.rectangle([0, 0, W, BAR_H], fill=C["bar"])
     for i, col in enumerate(("#ff5f57", "#febc2e", "#28c840")):
         d.ellipse([22 + i * 22, 16, 36 + i * 22, 30], fill=col)
-    title = "new-vps-setup · демо"
+    title = "ubuntu-server-admin · демо"
     tw = d.textlength(title, font=FONT)
     d.text(((W - tw) / 2, 13), title, font=FONT, fill=C["muted"])
     y = PAD_TOP
@@ -77,7 +74,7 @@ def draw_frame(lines, cursor=True):
                 bold = len(part) > 2 and part[2]
                 f = FONT_B if bold else FONT
                 if text.startswith("→ "):      # ссылка на раздел — фиксированная колонка
-                    x = 760
+                    x = 740
                 d.text((x, y), text, font=f, fill=C[color])
                 x += d.textlength(text, font=f)
         y += LH
